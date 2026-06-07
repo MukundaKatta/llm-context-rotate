@@ -205,6 +205,36 @@ def test_summarizer_called_once_per_rotation_with_all_dropped_messages():
     assert any(c.startswith("SUMMARY(") for c in contents)
 
 
+def test_snapshot_does_not_leak_internal_summary_marker():
+    # The synthetic summary message must look like a plain
+    # {"role": "system", "content": ...} dict to callers: the private
+    # bookkeeping key must never reach a snapshot handed to the model.
+    cw = ContextWindow(
+        max_tokens=25,
+        strategy=Strategy.SUMMARIZE_DROPPED,
+        token_counter=lambda m: 10,
+        summarizer=lambda dropped: "SUM",
+    )
+    cw.add(_msg("system", "S"))
+    cw.extend([_msg("user", f"U{i}") for i in range(5)])
+
+    snap = cw.snapshot()
+    # the summary made it in...
+    assert any(m["content"] == "SUM" for m in snap)
+    # ...but every message exposes only caller-facing keys
+    for m in snap:
+        assert set(m).issubset({"role", "content"})
+
+
+def test_snapshot_dicts_are_copies_not_internal_references():
+    # Mutating a dict from a snapshot must not corrupt internal state.
+    cw = ContextWindow(max_tokens=100)
+    cw.add(_msg("user", "hello"))
+    snap = cw.snapshot()
+    snap[0]["content"] = "tampered"
+    assert cw.snapshot()[0]["content"] == "hello"
+
+
 def test_summary_is_prepended_once_not_stacked():
     summarize_count = {"n": 0}
 

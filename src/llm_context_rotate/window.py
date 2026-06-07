@@ -133,10 +133,22 @@ class ContextWindow:
     # ---- introspection ----
 
     def snapshot(self) -> list[Message]:
-        """Return a shallow copy of the current message list. The internal
-        list is never returned directly; mutating the returned list does not
-        affect the window."""
-        return list(self._messages)
+        """Return a copy of the current message list, ready to hand to the
+        model. The internal list is never returned directly; mutating the
+        returned list (or the dicts in it) does not affect the window.
+
+        The private ``_SUMMARY_MARKER`` bookkeeping key the window uses to
+        track its synthetic summary message is stripped from the returned
+        copies, so the result contains only caller-facing fields and stays
+        valid for provider APIs that reject unknown message fields."""
+        out: list[Message] = []
+        for m in self._messages:
+            if _SUMMARY_MARKER in m:
+                m = {k: v for k, v in m.items() if k != _SUMMARY_MARKER}
+            else:
+                m = dict(m)
+            out.append(m)
+        return out
 
     def token_count(self) -> int:
         """Sum the token counter across the current message list."""
